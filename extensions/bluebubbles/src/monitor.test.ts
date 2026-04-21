@@ -976,6 +976,10 @@ describe("BlueBubbles webhook monitor", () => {
         expect(processMessage).toHaveBeenCalledWith(
           expect.objectContaining({
             text: "Dump https://example.com/article",
+            // Every source messageId must reach inbound-dedupe so a later
+            // MessagePoller replay of either event alone is recognized as a
+            // duplicate rather than re-processed.
+            coalescedMessageIds: ["dm-msg-1", "dm-msg-2"],
           }),
           target,
         );
@@ -1075,6 +1079,12 @@ describe("BlueBubbles webhook monitor", () => {
         expect(merged.text.endsWith("…[truncated]")).toBe(true);
         // Attachments are capped so downstream media fan-out stays bounded.
         expect(merged.attachments?.length).toBeLessThanOrEqual(20);
+        // Every source messageId — including ones whose text/attachments the
+        // cap dropped — still reaches inbound-dedupe. Truncation caps prompt
+        // size; it must not leak replay risk.
+        expect(merged.coalescedMessageIds).toHaveLength(25);
+        expect(merged.coalescedMessageIds?.[0]).toBe("flood-0");
+        expect(merged.coalescedMessageIds?.[24]).toBe("flood-24");
       } finally {
         vi.useRealTimers();
       }

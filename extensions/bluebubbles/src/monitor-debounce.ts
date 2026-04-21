@@ -121,6 +121,23 @@ function combineDebounceEntries(entries: BlueBubblesDebounceEntry[]): Normalized
   // Collect all message IDs for reference
   const messageId = entries.map((e) => e.message.messageId).find((id): id is string => Boolean(id));
 
+  // Every source messageId we're folding into this merged view must reach
+  // inbound-dedupe, so a later BlueBubbles MessagePoller replay of any single
+  // source event is recognized as a duplicate rather than re-processed as a
+  // fresh agent turn. We walk the unbounded `entries` (not `boundedEntries`)
+  // so even IDs whose text/attachments were dropped by the cap are still
+  // remembered.
+  const seenIds = new Set<string>();
+  const coalescedMessageIds: string[] = [];
+  for (const entry of entries) {
+    const id = entry.message.messageId?.trim();
+    if (!id || seenIds.has(id)) {
+      continue;
+    }
+    seenIds.add(id);
+    coalescedMessageIds.push(id);
+  }
+
   // Prefer reply context from any entry that has it
   const entryWithReply = entries.find((e) => e.message.replyToId);
 
@@ -131,6 +148,7 @@ function combineDebounceEntries(entries: BlueBubblesDebounceEntry[]): Normalized
     timestamp: latestTimestamp,
     // Use first message's ID as primary (for reply reference), but we've coalesced others
     messageId: messageId ?? first.messageId,
+    coalescedMessageIds: coalescedMessageIds.length > 0 ? coalescedMessageIds : undefined,
     // Preserve reply context if present
     replyToId: entryWithReply?.message.replyToId ?? first.replyToId,
     replyToBody: entryWithReply?.message.replyToBody ?? first.replyToBody,
